@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Barreras de git para Claude Code (hook PreToolUse sobre Bash).
 # Una skill le pide algo a la IA; este hook no la deja saltárselo.
-# Salida 2 = bloquea y Claude lee el motivo. Salida 0 = deja pasar.
 #
 # Cada proyecto elige su modelo en .claude/ae.json (si no existe, Gitflow y merge normal):
-#   { "branching": "gitflow" | "github-flow", "merge": "merge" | "squash" }
+#   { "branching": "gitflow" | "github-flow", "merge": "merge" | "squash",
+#     "guard": { "protectedPush": "ask", "branches": "block", "commits": "block", "allowOverride": false } }
+#
+# Modos de cada regla:
+#   block  bloquea (salida 2); Claude lee el motivo.
+#   ask    Claude Code se detiene y le pregunta a la persona (permissionDecision "ask").
+#   warn   deja pasar y le pasa el aviso a Claude, que se lo dice a la persona.
+# Reglas: protectedPush (push directo a una rama protegida, por defecto ask), branches (nombre
+# de rama, block) y commits (formato de commits y PR, y la base del PR; block).
+# Siempre block, sin excepción: --no-verify / -n y push --all / --mirror / --branches.
+# Cada dev puede endurecer las reglas con variables de entorno (AE_GUARD para todas, o
+# AE_GUARD_PROTECTED_PUSH, AE_GUARD_BRANCHES, AE_GUARD_COMMITS). Solo las aflojan si el
+# equipo pone "allowOverride": true.
 # El formato de commits y títulos de PR vive en conventional-check.sh.
 #
 # El comando se lee como lo lee la shell: se separa en segmentos (; && || | y saltos de
@@ -27,6 +38,34 @@ cwd=$(jq -r '.cwd // "."' <<<"$input")
 [[ $cmd =~ (^|[^[:alnum:]_-])(git|gh|glab|az)([[:space:]]|$) ]] || exit 0
 
 block() { echo "$1" >&2; exit 2; }
+
+ASKS=(); WARNS=()
+rank() { case $1 in warn) echo 1 ;; ask) echo 2 ;; block) echo 3 ;; *) echo 0 ;; esac; }
+
+# Modo de una regla: el del equipo (o el de fábrica) y, encima, el del dev.
+mode_for() { # $1 regla: protectedPush | branches | commits
+  local team dev var
+  case $1 in
+    protectedPush) team=$G_PROTECTED_PUSH; var=AE_GUARD_PROTECTED_PUSH ;;
+    branches)      team=$G_BRANCHES;       var=AE_GUARD_BRANCHES ;;
+    commits)       team=$G_COMMITS;        var=AE_GUARD_COMMITS ;;
+  esac
+  dev=${!var:-${AE_GUARD:-}}
+  if [ "$(rank "$dev")" = 0 ]; then echo "$team"
+  elif [ "$G_OVERRIDE" = true ]; then echo "$dev"
+  elif [ "$(rank "$dev")" -gt "$(rank "$team")" ]; then echo "$dev"
+  else echo "$team"
+  fi
+}
+
+# Una regla incumplida: bloquea ya, o se anota para preguntar o avisar al final.
+violation() { # $1 regla, $2 motivo
+  case $(mode_for "$1") in
+    ask)  ASKS+=("$2") ;;
+    warn) WARNS+=("$2") ;;
+    *)    block "$2" ;;
+  esac
+}
 
 # ---------------------------------------------------------------------------
 # Lectura del comando
@@ -182,9 +221,18 @@ load_repo() { # $1 directorio
   current=$(git -C "$1" symbolic-ref --short -q HEAD 2>/dev/null || git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null)
   root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || echo "$1")
   branching=gitflow; merge=merge
+  G_PROTECTED_PUSH=ask; G_BRANCHES=block; G_COMMITS=block; G_OVERRIDE=false
   if [ -f "$root/.claude/ae.json" ]; then
-    branching=$(jq -r '.branching // "gitflow"' "$root/.claude/ae.json" 2>/dev/null || echo gitflow)
-    merge=$(jq -r '.merge // "merge"' "$root/.claude/ae.json" 2>/dev/null || echo merge)
+    local cfg b m pp br co ov
+    cfg=$(jq -r '[.branching // "gitflow", .merge // "merge", .guard.protectedPush // "", .guard.branches // "", .guard.commits // "", (.guard.allowOverride // false | tostring)] | join("|")' "$root/.claude/ae.json" 2>/dev/null)
+    if [ -n "$cfg" ]; then
+      IFS='|' read -r b m pp br co ov <<<"$cfg"
+      branching=$b; merge=$m
+      [ "$(rank "$pp")" != 0 ] && G_PROTECTED_PUSH=$pp
+      [ "$(rank "$br")" != 0 ] && G_BRANCHES=$br
+      [ "$(rank "$co")" != 0 ] && G_COMMITS=$co
+      [ "$ov" = true ] && G_OVERRIDE=true
+    fi
   fi
   case $branching in
     github-flow)
@@ -206,7 +254,7 @@ abs_dir() { case $1 in /*) printf '%s' "$1" ;; '~'*) printf '%s' "$HOME${1#\~}" 
 # 1. Ramas según el modelo del proyecto
 # ---------------------------------------------------------------------------
 check_branch_name() {
-  [[ $1 =~ $BRANCH ]] || block "Rama '$1' fuera del modelo $branching. Usa $BRANCH_HINT."
+  [[ $1 =~ $BRANCH ]] || violation branches "Rama '$1' fuera del modelo $branching. Usa $BRANCH_HINT."
 }
 
 git_new_branch() { # $1 subcomando, resto: argumentos
@@ -252,7 +300,7 @@ git_push() {
   done
   if [ ${#pos[@]} -le 1 ]; then
     if [ $tags = 0 ] && [[ $current =~ ^($PROTECTED)$ ]]; then
-      block "Push directo a una rama protegida ($current). Sube tu rama de trabajo y abre un PR."
+      violation protectedPush "Push directo a una rama protegida ($current). Lo normal es subir tu rama de trabajo y abrir un PR."
     fi
     return
   fi
@@ -261,7 +309,7 @@ git_push() {
     dst=${dst##*:}
     [ "$dst" = HEAD ] && dst=$current
     dst=${dst#refs/heads/}
-    [[ $dst =~ ^($PROTECTED)$ ]] && block "Push directo a una rama protegida ($dst). Sube tu rama de trabajo y abre un PR."
+    [[ $dst =~ ^($PROTECTED)$ ]] && violation protectedPush "Push directo a una rama protegida ($dst). Lo normal es subir tu rama de trabajo y abrir un PR."
   done
 }
 
@@ -319,7 +367,7 @@ git_commit() { # $1 cuerpo del heredoc del segmento; resto: argumentos
   [ $skip = 1 ] && [ ${#vals[@]} -eq 0 ] && [ ${#files[@]} -eq 0 ] && return
 
   for part in "${vals[@]}"; do
-    part=$(expand_message "$part") || block "Escribe el mensaje del commit literal (con -m o con un heredoc) para poder validarlo."
+    part=$(expand_message "$part") || { violation commits "Escribe el mensaje del commit literal (con -m o con un heredoc) para poder validarlo."; return; }
     [ -n "$msg" ] && msg+=$'\n\n'
     msg+=$part
   done
@@ -331,8 +379,8 @@ git_commit() { # $1 cuerpo del heredoc del segmento; resto: argumentos
     [ -n "$msg" ] && msg+=$'\n\n'
     msg+=$part
   done
-  [ -z "$msg" ] && block "Escribe el mensaje del commit con -m o con un heredoc, para poder validarlo."
-  out=$(printf '%s\n' "$msg" | check message "$current" 2>&1) || block "$out"
+  [ -z "$msg" ] && { violation commits "Escribe el mensaje del commit con -m o con un heredoc, para poder validarlo."; return; }
+  out=$(printf '%s\n' "$msg" | check message "$current" 2>&1) || violation commits "$out"
 }
 
 # ---------------------------------------------------------------------------
@@ -366,18 +414,21 @@ pr_command() { # $1 herramienta, $2 create|edit; resto: argumentos
 
   if [ "$action" = edit ]; then
     [ $has_title = 1 ] || return
-    out=$(check pr-title "$title" "-" 2>&1) || block "$out"
+    out=$(check pr-title "$title" "-" 2>&1) || violation commits "$out"
     return
   fi
-  [ $has_title = 1 ] || block "Indica el título del PR. Ejemplo: --title \"feat(auth): add token validation #1234\"."
-  out=$(check pr-title "$title" "$head" 2>&1) || block "$out"
-  [ -n "$base" ] || block "Indica la rama destino con $base_hint."
+  if [ $has_title = 1 ]; then
+    out=$(check pr-title "$title" "$head" 2>&1) || violation commits "$out"
+  else
+    violation commits "Indica el título del PR. Ejemplo: --title \"feat(auth): add token validation #1234\"."
+  fi
+  [ -n "$base" ] || { violation commits "Indica la rama destino con $base_hint."; return; }
   base=${base#refs/heads/}
   head=${head#refs/heads/}
   if [ "$branching" = github-flow ]; then
-    [[ $base =~ ^(main|master)$ ]] || block "En GitHub Flow los PR van a main. La base indicada es '$base'."
+    [[ $base =~ ^(main|master)$ ]] || violation commits "En GitHub Flow los PR van a main. La base indicada es '$base'."
   elif [[ $base =~ ^(main|master)$ ]] && [[ ! $head =~ ^(release|hotfix)/ ]]; then
-    block "Solo release/ y hotfix/ abren PR hacia $base. Desde '$head' la base es develop."
+    violation commits "Solo release/ y hotfix/ abren PR hacia $base. Desde '$head' la base es develop."
   fi
 }
 
@@ -442,10 +493,21 @@ check_segment() { # $1 cuerpo del heredoc; resto: palabras del segmento
   esac
 }
 
+# El comando de adentro se revisa con este mismo hook; su decisión se suma a la de afuera.
 run_nested() {
-  local out
-  out=$(jq -n --arg c "$1" --arg d "$dir" '{tool_input:{command:$c},cwd:$d}' | bash "${BASH_SOURCE[0]}" 2>&1) && return
-  block "$out"
+  local out err code decision reason
+  err=$(mktemp)
+  out=$(jq -n --arg c "$1" --arg d "$dir" '{tool_input:{command:$c},cwd:$d}' | bash "${BASH_SOURCE[0]}" 2>"$err"); code=$?
+  [ $code = 2 ] && { reason=$(cat "$err"); rm -f "$err"; block "$reason"; }
+  rm -f "$err"
+  [ -z "$out" ] && return
+  decision=$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$out")
+  if [ "$decision" = ask ]; then
+    ASKS+=("$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$out")")
+  else
+    reason=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$out")
+    [ -n "$reason" ] && WARNS+=("$reason")
+  fi
 }
 
 dir=$cwd
@@ -460,4 +522,13 @@ for ((k=0; k<total; k++)); do
   check_segment "$hd" "${T[@]:start:len}"
 done
 
+# Sin bloqueos: si alguna regla pide preguntar, pregunta; si solo hay avisos, avisa.
+join_lines() { local l out=''; for l in "$@"; do out+="- $l"$'\n'; done; printf '%s' "$out"; }
+if [ ${#ASKS[@]} -gt 0 ]; then
+  reason="git-guard pide tu confirmación:"$'\n'"$(join_lines "${ASKS[@]}" "${WARNS[@]}")"
+  jq -n --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
+elif [ ${#WARNS[@]} -gt 0 ]; then
+  ctx="git-guard dejó pasar el comando con estos avisos. Díselos a la persona tal cual, antes de seguir:"$'\n'"$(join_lines "${WARNS[@]}")"
+  jq -n --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
+fi
 exit 0
