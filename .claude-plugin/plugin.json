@@ -1,0 +1,17 @@
+{
+  "name": "ae",
+  "version": "0.1.0",
+  "description": "Una skill por rol (PO, Tech Lead, Desarrollo, QA, DevOps), una de configuración del proyecto, un agente revisor de PR y barreras de git para la IA (Gitflow o GitHub Flow, Conventional Commits en commits y PR).",
+  "keywords": [
+    "scrum",
+    "historias-de-usuario",
+    "adr",
+    "code-review",
+    "qa",
+    "devops"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "The Augmented Engineer contributors"
+  }
+}

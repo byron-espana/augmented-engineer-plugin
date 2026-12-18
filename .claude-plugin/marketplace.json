@@ -1,0 +1,14 @@
+{
+  "name": "augmented-engineer",
+  "owner": {
+    "name": "The Augmented Engineer"
+  },
+  "plugins": [
+    {
+      "name": "ae",
+      "source": "./",
+      "description": "Skills por rol (PO, TL, Dev, QA, DevOps), configuración del proyecto, un agente revisor de PR y barreras de git para la IA."
+    }
+  ],
+  "description": "Skills por rol para equipos Scrum que trabajan con Claude Code."
+}

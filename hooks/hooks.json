@@ -1,0 +1,13 @@
+{
+  "description": "Barreras de git para la IA: ramas según el modelo del proyecto (Gitflow o GitHub Flow), Conventional Commits en commits y títulos de PR, nada de push directo a ramas protegidas.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/git-guard.sh\"" }
+        ]
+      }
+    ]
+  }
+}
