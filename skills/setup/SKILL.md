@@ -29,6 +29,7 @@ Todo lo que creas vive en el repo y se sube con git: lo corre una persona y el e
    ```
    - `branching`: `gitflow` si el repo tiene `develop`, o `github-flow` si todo va a `main`. Detéctalo y confírmalo.
    - `merge`: `squash` si al fusionar un PR queda un solo commit, o `merge` si quedan todos. Pregúntalo.
+   - `guard` (opcional): qué tan estrictas son las barreras. Por defecto, el push directo a una rama protegida pregunta (`ask`), y los nombres de rama, commits y PR bloquean (`block`). Solo agrégalo si el equipo quiere otra cosa; los valores están en el README del plugin.
 4. **El plugin para el equipo:** ofrece declararlo en `.claude/settings.json`, así quien abra el repo con Claude Code recibe la oferta de instalarlo. Si el archivo existe, agrega solo estas claves:
    ```json
    {

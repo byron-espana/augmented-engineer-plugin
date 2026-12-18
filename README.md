@@ -2,7 +2,7 @@
 
 Un plugin de Claude Code para que un equipo Scrum trabaje con IA sin perder el control: una skill por rol, un agente revisor de PR y barreras de git que revisan cada comando de la IA. Trabaja con tu gestor de tareas (Jira, Azure DevOps, GitHub Issues…), donde ya vive cada HU; si no usas uno, guarda todo como archivos.
 
-> **Versión temprana (0.1.0):** probada en un proyecto de ejemplo, todavía no con equipos reales. Puede cambiar entre versiones.
+> **Versión temprana (0.2.0):** probada en un proyecto de ejemplo, todavía no con equipos reales. Puede cambiar entre versiones.
 
 | Skill | Rol | Produce |
 |---|---|---|
@@ -41,15 +41,18 @@ La idea llega conversando con el PO; si ya la tienes escrita (por ejemplo, un `0
 
 ## Instrucciones y barreras
 
-Una skill es una **instrucción**: la IA la sigue casi siempre. Un hook es una **barrera**: Claude Code la ejecuta antes de cada comando y bloquea lo que no cumple. Este plugin trae una, `hooks/git-guard.sh`, y aplica a lo que hace la IA:
+Una skill es una **instrucción**: la IA la sigue casi siempre. Un hook es una **barrera**: Claude Code la ejecuta antes de cada comando y detiene lo que no cumple. Este plugin trae una, `hooks/git-guard.sh`, y aplica a lo que hace la IA:
 
-| Bloquea | Ejemplo |
-|---|---|
-| Ramas fuera del modelo del proyecto | `git checkout -b mi-rama` |
-| Push directo a una rama protegida (los tags sí se suben) | `git push origin main` |
-| Commits sin Conventional Commits, o sin `Refs:` con la clave de la rama | `git commit -m "arreglos varios"` |
-| Saltar los hooks de git | `git commit --no-verify` |
-| PR sin título con Conventional Commits o con la base equivocada (`gh`, `glab` o `az repos`) | `gh pr create --base main` desde una `feature/` en Gitflow |
+| Detiene | Ejemplo | Por defecto |
+|---|---|---|
+| Push directo a una rama protegida (los tags sí se suben) | `git push origin main` | Te pregunta |
+| Ramas fuera del modelo del proyecto | `git checkout -b mi-rama` | Bloquea |
+| Commits sin Conventional Commits, o sin `Refs:` con la clave de la rama | `git commit -m "arreglos varios"` | Bloquea |
+| PR sin título con Conventional Commits o con la base equivocada (`gh`, `glab` o `az repos`) | `gh pr create --base main` desde una `feature/` en Gitflow | Bloquea |
+| Saltar los hooks de git | `git commit --no-verify` | Bloquea siempre |
+| Subir todas las ramas de golpe | `git push --all` | Bloquea siempre |
+
+El push a una rama protegida pregunta en vez de bloquear: así la IA puede hacer, con tu permiso, la primera carga de un repo nuevo o un push que de verdad toca hacer directo.
 
 El modelo se elige por proyecto en `.claude/ae.json` (o con `/ae:setup`); sin ese archivo, Gitflow y merge normal:
 
@@ -63,6 +66,34 @@ El modelo se elige por proyecto en `.claude/ae.json` (o con `/ae:setup`); sin es
 | | `github-flow` | Ramas cortas `feature/`, `fix/`, `chore/`, `docs/`…; protegida `main`; todo PR va a `main` |
 | `merge` | `merge` | Cada commit queda en el historial: todos llevan `Refs:` |
 | | `squash` | Solo queda el título del PR: `Refs:` en cada commit es opcional |
+
+### Qué tan estricta es cada barrera
+
+Cada regla tiene un modo:
+
+| Modo | Qué hace |
+|---|---|
+| `block` | Bloquea. La IA lee el motivo y corrige. |
+| `ask` | Claude Code se detiene y te pregunta. Sin nadie que responda (por ejemplo, con `claude -p`), cuenta como bloqueo. |
+| `warn` | Deja pasar, y la IA te cuenta el aviso. |
+
+El equipo fija el piso en `.claude/ae.json`, que va a git:
+
+```json
+{ "guard": { "protectedPush": "ask", "branches": "block", "commits": "block", "allowOverride": false } }
+```
+
+- `protectedPush`: push directo a una rama protegida. Por defecto, `ask`.
+- `branches`: nombre de la rama. Por defecto, `block`.
+- `commits`: formato de commits y PR, y la base del PR. Por defecto, `block`.
+
+Cada dev puede ponerse más estricto con variables de entorno: `AE_GUARD` para todas las reglas, o `AE_GUARD_PROTECTED_PUSH`, `AE_GUARD_BRANCHES` y `AE_GUARD_COMMITS` para una sola. Van en el `env` de `.claude/settings.local.json` (solo ese repo) o de `~/.claude/settings.json` (todos):
+
+```json
+{ "env": { "AE_GUARD_PROTECTED_PUSH": "block" } }
+```
+
+El dev solo puede endurecer (`warn` < `ask` < `block`). Para aflojar, el equipo tiene que poner `"allowOverride": true`. Saltar los hooks de git y `git push --all` se bloquean siempre.
 
 Necesita `jq`. Sin él, el hook avisa y deja pasar. La validación del PR reconoce `gh pr create` (GitHub), `glab mr create` (GitLab) y `az repos pr create` (Azure DevOps), y el título también al editarlo; con otra herramienta, siguen aplicando las de ramas, push y commits.
 

@@ -29,7 +29,7 @@ Solo si el `CLAUDE.md` del proyecto dice cuál usan (Jira, GitHub Issues, Azure 
 Una tarea a la vez en In Progress. Si no tienes acceso a la herramienta, dile a la persona qué mover; nunca digas que lo moviste.
 
 ## 3. Ramas
-El modelo lo dice `.claude/ae.json` del proyecto (`"branching"`); si no existe, Gitflow. La clave en el nombre de la rama la enlaza con la HU. Nadie hace push directo a una rama protegida: todo entra por PR.
+El modelo lo dice `.claude/ae.json` del proyecto (`"branching"`); si no existe, Gitflow. La clave en el nombre de la rama la enlaza con la HU. Nadie hace push directo a una rama protegida: todo entra por PR. Si una persona te pide uno (por ejemplo, la primera carga de un repo nuevo), el hook le pregunta antes de dejarlo pasar.
 - **Gitflow:** `main` es producción y `develop` integra. `feature/<CLAVE>-<slug>` y `bugfix/<CLAVE>-<slug>` desde `develop`, con PR a `develop`. `hotfix/<CLAVE>-<slug>`: un defecto en producción, desde `main` y de vuelta a `main` y `develop`. `release/<x.y.z>`: desde `develop` hacia `main`. La IA la crea solo cuando una persona se lo pide, con el número de versión que esa persona indique.
 - **GitHub Flow:** `main` es producción. Ramas cortas desde `main` (`feature/`, `fix/`, `chore/`, `docs/`… con `<CLAVE>-<slug>`) y PR a `main`.
 
