@@ -1,6 +1,6 @@
 {
   "name": "ae",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Una skill por rol (PO, Tech Lead, Desarrollo, QA, DevOps), una de configuración del proyecto, un agente revisor de PR y barreras de git para la IA (Gitflow o GitHub Flow, Conventional Commits en commits y PR).",
   "keywords": [
     "scrum",

@@ -2,7 +2,7 @@
 
 Un plugin de Claude Code para que un equipo Scrum trabaje con IA sin perder el control: una skill por rol, un agente revisor de PR y barreras de git que revisan cada comando de la IA. Trabaja con tu gestor de tareas (Jira, Azure DevOps, GitHub Issues…), donde ya vive cada HU; si no usas uno, guarda todo como archivos.
 
-> **Versión temprana (0.2.0):** probada en un proyecto de ejemplo, todavía no con equipos reales. Puede cambiar entre versiones.
+> **Versión temprana (0.2.1):** probada en un proyecto de ejemplo, todavía no con equipos reales. Puede cambiar entre versiones.
 
 | Skill | Rol | Produce |
 |---|---|---|
